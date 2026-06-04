@@ -1,0 +1,209 @@
+// Firestore Security Rules for EduCore
+// 
+// HOW TO USE:
+// 1. Go to Firebase Console
+// 2. Navigate to Firestore Database -> Rules
+// 3. Copy and paste this entire content
+// 4. Click Publish
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Helper functions
+    function isAuth() {
+      return request.auth != null;
+    }
+    
+    function getUserRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+    
+    function getSchoolId() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.schoolId;
+    }
+    
+    function isSuperAdmin() {
+      return getUserRole() == 'super_admin';
+    }
+    
+    function isSchoolAdmin() {
+      return getUserRole() == 'school_admin';
+    }
+    
+    function isTeacher() {
+      return getUserRole() == 'teacher';
+    }
+    
+    function isStudent() {
+      return getUserRole() == 'student';
+    }
+    
+    function isParent() {
+      return getUserRole() == 'parent';
+    }
+    
+    function userBelongsToSchool() {
+      return getSchoolId() == resource.data.schoolId;
+    }
+    
+    // Super Admin can access everything
+    function canAccessAsAdmin() {
+      return isAuth() && isSuperAdmin();
+    }
+    
+    // User can access their school's data
+    function canAccessSchoolData() {
+      return isAuth() && userBelongsToSchool();
+    }
+    
+    // Schools Collection - Super Admin only
+    match /schools/{schoolId} {
+      allow read: if canAccessAsAdmin();
+      allow write: if canAccessAsAdmin();
+      allow create: if canAccessAsAdmin();
+      allow update: if canAccessAsAdmin();
+      allow delete: if canAccessAsAdmin();
+    }
+    
+    // Users Collection
+    match /users/{userId} {
+      // Users can read their own document
+      allow read: if isAuth() && (request.auth.uid == userId || isSuperAdmin() || isSchoolAdmin());
+      // Users can only update their own document
+      allow write: if isAuth() && request.auth.uid == userId;
+      allow update: if isAuth() && request.auth.uid == userId;
+      allow delete: if isAuth() && isSuperAdmin();
+    }
+    
+    // Students Collection
+    match /students/{document=**} {
+      // School Admin and Teachers can read students from their school
+      // Students can see other students in their class
+      allow read: if isAuth() && (
+        (isSuperAdmin()) ||
+        (canAccessSchoolData() && (isSchoolAdmin() || isTeacher())) ||
+        (isStudent() && canAccessSchoolData())
+      );
+      
+      // School Admin can create and update students
+      allow create: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+      allow update: if isAuth() && canAccessSchoolData() && (isSchoolAdmin());
+      allow delete: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+    }
+    
+    // Teachers Collection
+    match /teachers/{document=**} {
+      // School Admin can manage teachers
+      allow read: if isAuth() && (canAccessSchoolData() || isSuperAdmin());
+      allow create: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+      allow update: if isAuth() && canAccessSchoolData() && (isSchoolAdmin() || request.auth.uid == resource.data.userId);
+      allow delete: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+    }
+    
+    // Classes Collection
+    match /classes/{document=**} {
+      allow read: if isAuth() && (canAccessSchoolData() || isSuperAdmin());
+      allow create: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+      allow update: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+      allow delete: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+    }
+    
+    // Subjects Collection
+    match /subjects/{document=**} {
+      allow read: if isAuth() && (canAccessSchoolData() || isSuperAdmin());
+      allow create: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+      allow update: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+      allow delete: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+    }
+    
+    // Attendance Collection
+    match /attendance/{document=**} {
+      // Teachers can mark attendance
+      // Students can view their own attendance
+      allow read: if isAuth() && (
+        (canAccessSchoolData() && (isSchoolAdmin() || isTeacher())) ||
+        (isStudent() && canAccessSchoolData() && resource.data.studentId == request.auth.uid)
+      );
+      
+      // Teachers can create and update attendance
+      allow create: if isAuth() && canAccessSchoolData() && isTeacher();
+      allow update: if isAuth() && canAccessSchoolData() && isTeacher();
+      allow delete: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+    }
+    
+    // Results Collection
+    match /results/{document=**} {
+      // Teachers can create results
+      // Students and Parents can view results
+      allow read: if isAuth() && (
+        (canAccessSchoolData()) ||
+        (isSuperAdmin())
+      );
+      
+      allow create: if isAuth() && canAccessSchoolData() && isTeacher();
+      allow update: if isAuth() && canAccessSchoolData() && isTeacher();
+      allow delete: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+    }
+    
+    // Fees Collection
+    match /fees/{document=**} {
+      allow read: if isAuth() && (
+        (canAccessSchoolData()) ||
+        (isSuperAdmin())
+      );
+      
+      allow create: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+      allow update: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+      allow delete: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+    }
+    
+    // Announcements Collection
+    match /announcements/{document=**} {
+      // All users from the school can read announcements
+      allow read: if isAuth() && canAccessSchoolData();
+      
+      // Only school admin can create announcements
+      allow create: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+      allow update: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+      allow delete: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+    }
+    
+    // Timetable Collection
+    match /timetable/{document=**} {
+      // All users can read timetable
+      allow read: if isAuth() && canAccessSchoolData();
+      
+      // Only school admin can manage timetable
+      allow create: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+      allow update: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+      allow delete: if isAuth() && canAccessSchoolData() && isSchoolAdmin();
+    }
+    
+    // Assignments Collection
+    match /assignments/{document=**} {
+      // Teachers can create assignments
+      // Students can view assignments
+      allow read: if isAuth() && canAccessSchoolData();
+      
+      allow create: if isAuth() && canAccessSchoolData() && isTeacher();
+      allow update: if isAuth() && canAccessSchoolData() && isTeacher();
+      allow delete: if isAuth() && canAccessSchoolData() && (isTeacher() || isSchoolAdmin());
+    }
+    
+    // Submissions Collection (for assignment submissions)
+    match /submissions/{document=**} {
+      // Students can create submissions
+      // Teachers can view submissions
+      allow read: if isAuth() && canAccessSchoolData() && (isTeacher() || isStudent());
+      
+      allow create: if isAuth() && canAccessSchoolData() && isStudent();
+      allow update: if isAuth() && canAccessSchoolData() && isStudent();
+      allow delete: if isAuth() && canAccessSchoolData() && (isTeacher() || isSchoolAdmin());
+    }
+    
+    // Default deny for any unmapped collections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
